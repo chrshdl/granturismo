@@ -22,6 +22,7 @@ import socket
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -49,6 +50,38 @@ def to_jsonable(obj: Any) -> Any:
     if isinstance(obj, dict):
         return {str(k): to_jsonable(v) for k, v in obj.items()}
     return obj
+
+
+def load_car_table() -> dict:
+    """The per-car engine table bundled with the package.
+
+    Maintained here — it is GT7 data keyed by GT7 car ids — and shipped
+    inside the tarball (build_tarball copytrees the whole package). The
+    cluster keeps its own historical copy only as a fallback for feeds
+    older than this one. Missing or unreadable → empty table → frames
+    simply carry no engine object, which the protocol allows.
+    """
+    try:
+        import granturismo
+
+        path = Path(granturismo.__file__).resolve().parent / "data" / "cars.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+# The four keys PROTOCOL.md §3.5.5 defines for the wire `engine` object.
+# The table also holds name and redline_rpm; neither belongs on the wire
+# (the redline travels live as rpm_alert.max, straight from the game).
+_ENGINE_KEYS = ("max_power_kw", "max_power_rpm", "max_torque_nm", "max_torque_rpm")
+
+
+def attach_engine(payload: dict, table: dict) -> dict:
+    """Add the wire `engine` object when the car is in the table."""
+    spec = table.get(str(payload.get("car_id")))
+    if spec and all(k in spec for k in _ENGINE_KEYS):
+        payload["engine"] = {k: spec[k] for k in _ENGINE_KEYS}
+    return payload
 
 
 def conform_payload(payload: dict) -> dict:
@@ -112,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sink = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sent = 0
+    car_table = load_car_table()
     with Feed(args.ps_ip) as feed:
         while not stop.is_set():
             packet = feed.get_latest(timeout=args.get_latest_timeout)
@@ -120,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
             if packet.flags.paused and args.skip_paused:
                 continue
 
-            payload = conform_payload(to_jsonable(packet))
+            payload = attach_engine(conform_payload(to_jsonable(packet)), car_table)
             payload.setdefault("received_time", time.time())
             line = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
             sink.sendto(line, (host, port))

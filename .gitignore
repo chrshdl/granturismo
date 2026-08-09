@@ -21,6 +21,8 @@ documentation/
 
 # other
 data/
+# ...but the package's bundled car table is tracked (shipped in the tarball)
+!src/granturismo/data/
 build/
 dist/
 **/.DS_Store
