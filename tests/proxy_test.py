@@ -1,0 +1,88 @@
+"""Wire-conformance tests for the NDJSON proxy.
+
+The emitted payload must conform to the Revokyte Telemetry Protocol v1
+(``docs/PROTOCOL.md`` + ``docs/telemetry-frame.v1.schema.json`` in the
+revokyte repo). ``tests/vendor/`` carries a copy of the schema and its
+stdlib validator (both from revokyte, MIT-0/CC0 — update them together
+when the protocol revs), pinning the contract the same way assettocorsa's
+``test_proxy.py`` pins the field list.
+
+``conform_payload`` is where GT7's raw conventions get mapped onto the
+protocol's; the cases pinned here are the ones where the two disagree
+(field-confirmed: gear nibble 15 = neutral, pedals are bytes).
+"""
+
+import importlib.util
+import json
+import struct
+import time
+from pathlib import Path
+
+from granturismo.model.packet import Packet
+from tests.helpers import build_packet_buffer
+from tests.vendor import validate as conformance
+
+_SCHEMA = json.loads(
+    (Path(__file__).parent / "vendor" / "telemetry-frame.v1.schema.json")
+    .read_text(encoding="utf-8")
+)
+
+
+def _load_proxy():
+    path = Path(__file__).parent.parent / "src" / "proxy.py"
+    spec = importlib.util.spec_from_file_location("gt_proxy", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+proxy = _load_proxy()
+
+
+def _payload(buffer: bytearray) -> dict:
+    packet = Packet.from_bytes(buffer, received_time=time.time())
+    return proxy.conform_payload(proxy.to_jsonable(packet))
+
+
+def test_emitted_payload_conforms_to_protocol_v1():
+    payload = _payload(build_packet_buffer())
+    assert conformance.validate_frame(payload, _SCHEMA) == []
+
+
+def test_neutral_gear_is_minus_one_not_null():
+    """GT7 encodes neutral as nibble 15 -> Packet.current_gear None. On the
+    wire that must become -1: a null gear makes the cluster drop the whole
+    frame, freezing every gauge for as long as the car sits in neutral."""
+    b = build_packet_buffer()
+    b[144] = (4 << 4) | 0x0F  # suggested=4, current=neutral
+    payload = _payload(b)
+    assert payload["current_gear"] == -1
+    assert conformance.validate_frame(payload, _SCHEMA) == []
+
+
+def test_reverse_and_forward_gears_pass_through():
+    for nibble, wire in ((0, 0), (1, 1), (6, 6)):
+        b = build_packet_buffer()
+        b[144] = nibble
+        assert _payload(b)["current_gear"] == wire
+
+
+def test_pedals_are_normalized_to_fractions():
+    """GT7 reports pedal bytes 0-255; the protocol wants 0.0-1.0."""
+    b = build_packet_buffer()
+    struct.pack_into("<B", b, 145, 255)  # throttle floored
+    struct.pack_into("<B", b, 146, 0)    # brake released
+    payload = _payload(b)
+    assert payload["throttle"] == 1.0
+    assert payload["brake"] == 0.0
+
+    b[145], b[146] = 51, 204  # 20% / 80%
+    payload = _payload(b)
+    assert payload["throttle"] == 0.2
+    assert payload["brake"] == 0.8
+
+
+def test_conform_payload_is_idempotent():
+    """The heartbeat/replay path may serialize the same dict twice."""
+    payload = _payload(build_packet_buffer())
+    assert proxy.conform_payload(dict(payload)) == payload

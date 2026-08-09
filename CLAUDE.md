@@ -42,6 +42,7 @@ This package is consumed by two sibling repos via the release tarball, so these 
 - The release names the artifact `granturismo-selfcontained-<version>.tar.gz`; `instrument-cluster/.../installer.py` downloads `v<VERSION>` and expects `proxy-wrapper.py` at the tarball root + `granturismo/proxy.py`.
 - `instrument-cluster-proxy.service` runs `python3 /opt/granturismo/proxy-wrapper.py --jsonl-output ${GT_JSONL_OUTPUT} --ps-ip ${GT_PS_IP}` — keep those flags and the env-var fallbacks.
 - The emitted NDJSON keys are the `Packet`/`Flags`/`Wheel` dataclass field names (e.g. `flags.car_on_track`). Renaming a field changes the wire format the cluster parses.
+- The wire format is now specified: **Revokyte Telemetry Protocol v1** (`docs/PROTOCOL.md` + `docs/telemetry-frame.v1.schema.json` in the revokyte repo). `proxy.py::conform_payload` maps GT7's raw conventions onto it (neutral gear `None` → `-1`, pedal bytes → 0.0–1.0 fractions) and `tests/proxy_test.py` validates the emission against the schema vendored in `tests/vendor/` — update that copy when the protocol revs. Paused frames are **forwarded** by default (the cluster's 10 s paused-staleness allowance needs to *see* `flags.paused`); `--skip-paused` restores the old dropping, and `--include-paused` is a deprecated no-op.
 
 ## Tests
 

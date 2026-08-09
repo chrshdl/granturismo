@@ -51,6 +51,31 @@ def to_jsonable(obj: Any) -> Any:
     return obj
 
 
+def conform_payload(payload: dict) -> dict:
+    """Map GT7's raw conventions onto the wire protocol's, in place.
+
+    The cluster's wire contract (Revokyte Telemetry Protocol v1,
+    ``docs/PROTOCOL.md`` in the revokyte repo) differs from GT7's raw
+    encoding in two places:
+
+    - **Gear:** GT7 reports neutral as nibble 15, which ``Packet`` decodes
+      to ``None`` — but the wire convention is ``-1``, and a ``null`` gear
+      makes the cluster reject the *whole frame*, freezing every gauge for
+      as long as the car is in neutral.
+    - **Pedals:** GT7 reports bytes 0–255; the wire wants fractions 0.0–1.0.
+
+    ``suggested_gear`` stays as decoded: it is not a protocol field, so the
+    cluster ignores it either way.
+    """
+    if payload.get("current_gear") is None:
+        payload["current_gear"] = -1
+    for pedal in ("throttle", "brake"):
+        value = payload.get(pedal)
+        if isinstance(value, int) and not isinstance(value, bool):
+            payload[pedal] = round(value / 255.0, 4)
+    return payload
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="GT7 UDP -> NDJSON proxy")
     parser.add_argument("--ps-ip", default=os.environ.get("GT_PS_IP"),
@@ -60,8 +85,15 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="udp://HOST:PORT sink (or GT_JSONL_OUTPUT)")
     parser.add_argument("--get-latest-timeout", type=float, default=0.05,
                         help="seconds to wait for a fresh packet each loop")
+    # Paused frames are forwarded by default: the protocol's liveness rule
+    # (PROTOCOL.md §2.4) grants a paused game a 10 s staleness allowance,
+    # but only if the cluster actually *receives* frames flagged paused —
+    # going silent instead trips the 1 s "No signal" banner on every pause.
+    parser.add_argument("--skip-paused", action="store_true",
+                        help="drop frames while the game is paused "
+                             "(pre-protocol behavior)")
     parser.add_argument("--include-paused", action="store_true",
-                        help="forward packets even while the game is paused")
+                        help=argparse.SUPPRESS)  # deprecated: now the default
     return parser
 
 
@@ -85,10 +117,10 @@ def main(argv: list[str] | None = None) -> int:
             packet = feed.get_latest(timeout=args.get_latest_timeout)
             if packet is None:
                 continue
-            if packet.flags.paused and not args.include_paused:
+            if packet.flags.paused and args.skip_paused:
                 continue
 
-            payload = to_jsonable(packet)
+            payload = conform_payload(to_jsonable(packet))
             payload.setdefault("received_time", time.time())
             line = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
             sink.sendto(line, (host, port))
