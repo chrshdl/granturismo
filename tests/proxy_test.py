@@ -86,3 +86,35 @@ def test_conform_payload_is_idempotent():
     """The heartbeat/replay path may serialize the same dict twice."""
     payload = _payload(build_packet_buffer())
     assert proxy.conform_payload(dict(payload)) == payload
+
+
+def test_known_car_gets_an_engine_object():
+    """cars.json lives in this repo now (it is GT7 data keyed by GT7 ids);
+    the proxy attaches the wire `engine` object per PROTOCOL.md §3.5.5 so
+    the cluster's shift-point calculation stops depending on its own copy."""
+    table = proxy.load_car_table()
+    assert table, "bundled data/cars.json failed to load"
+
+    b = build_packet_buffer()
+    struct.pack_into("<I", b, 292, 24)  # 180SX Type X '96
+    payload = proxy.attach_engine(_payload(b), table)
+
+    assert payload["engine"] == {
+        "max_power_kw": 151,
+        "max_power_rpm": 6000,
+        "max_torque_nm": 274,
+        "max_torque_rpm": 4000,
+    }
+    # name and redline stay off the wire: rpm_alert.max carries the live
+    # redline straight from the game.
+    assert "name" not in payload["engine"]
+    assert conformance.validate_frame(payload, _SCHEMA) == []
+
+
+def test_unknown_car_omits_engine():
+    table = proxy.load_car_table()
+    b = build_packet_buffer()
+    struct.pack_into("<I", b, 292, 999999)
+    payload = proxy.attach_engine(_payload(b), table)
+    assert "engine" not in payload
+    assert conformance.validate_frame(payload, _SCHEMA) == []
