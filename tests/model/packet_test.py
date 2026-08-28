@@ -79,3 +79,32 @@ def test_none_sentinels():
     assert packet.lap_count is None
     assert packet.current_gear is None
     assert packet.suggested_gear is None
+
+
+def _c_format_buffer(category: bytes = b"GR3\x00") -> bytearray:
+    """A 368-byte Packet C buffer: the A-format body plus the C tail."""
+    buffer = build_packet_buffer()
+    buffer.extend(bytearray(368 - len(buffer)))
+    buffer[348:352] = (-1).to_bytes(4, "little", signed=True)  # no timed lap
+    buffer[364:368] = category
+    return buffer
+
+
+def test_car_category_is_read_from_the_c_packet_tail():
+    """GT7's own group tag, the last four bytes of the 368-byte C packet
+    (Nenkai/PDTools#18). NUL-terminated ASCII, one of GR1/GR2/GR3/GR4/GRB/
+    GRN/GRX."""
+    assert Packet.from_bytes(_c_format_buffer(b"GR3\x00"), 0.0).car_category == "GR3"
+    assert Packet.from_bytes(_c_format_buffer(b"GRB\x00"), 0.0).car_category == "GRB"
+
+
+def test_car_category_is_none_when_the_game_does_not_group_the_car():
+    """Road cars are not known to report a tag, so blank must read as absent
+    rather than as an empty-string category."""
+    assert Packet.from_bytes(_c_format_buffer(b"\x00\x00\x00\x00"), 0.0).car_category is None
+
+
+def test_car_category_is_none_on_a_pre_c_packet():
+    """The field does not exist below 368 bytes; parsing must stay
+    length-tolerant rather than reading past the buffer."""
+    assert Packet.from_bytes(build_packet_buffer(), 0.0).car_category is None

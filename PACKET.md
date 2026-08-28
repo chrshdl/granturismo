@@ -47,6 +47,7 @@ where noted.
 | `current_gear` | `int \| None` | Current gear. 0 = reverse, `None` = neutral. |
 | `suggested_gear` | `int \| None` | Upshift suggestion from the game; `None` when none. |
 | `gear_ratios` | `list[float]` | Ratios for gears 1–N (stops at the first zero entry). |
+| `car_category` | `str \| None` | GT7's own group tag, from the last four bytes of the 368-byte Packet C: `GR1`, `GR2`, `GR3`, `GR4`, `GRB`, `GRN`, `GRX`. `None` on shorter packets, and for any car the game does not group (road cars are not known to report one). |
 | `unused_0x93` | `int` | Always 0. |
 | `unused_0xD4` | `int` | Always 0. |
 

@@ -12,7 +12,6 @@ from __future__ import annotations
 import math
 import struct
 from dataclasses import dataclass
-from typing import List, Optional
 
 from granturismo.model.common import Bounds, Flags, Rotation, Vector, Wheel, Wheels
 
@@ -32,7 +31,16 @@ def _f32(b: bytes, off: int) -> float:
 
 
 def _u(b: bytes, off: int, size: int) -> int:
-    return int.from_bytes(b[off:off + size], "little")
+    return int.from_bytes(b[off : off + size], "little")
+
+
+def _ascii_z(b: bytes, off: int, size: int) -> str | None:
+    """A NUL-padded ASCII tag, or None when the field is blank or unreadable."""
+    raw = bytes(b[off : off + size]).split(b"\x00", 1)[0]
+    try:
+        return raw.decode("ascii").strip() or None
+    except UnicodeDecodeError:
+        return None
 
 
 def _i32(b: bytes, off: int) -> int:
@@ -44,11 +52,11 @@ class Packet:
     packet_id: int
     received_time: float
     car_id: int
-    lap_count: Optional[int]
-    laps_in_race: Optional[int]
-    best_lap_time: Optional[int]
-    last_lap_time: Optional[int]
-    current_lap_time: Optional[int]  # ms; None when not in a timed lap (Packet C only)
+    lap_count: int | None
+    laps_in_race: int | None
+    best_lap_time: int | None
+    last_lap_time: int | None
+    current_lap_time: int | None  # ms; None when not in a timed lap (Packet C only)
 
     position: Vector
     velocity: Vector
@@ -72,8 +80,8 @@ class Packet:
     oil_temperature: float
     water_temperature: float
     time_of_day: int
-    start_position: Optional[int]
-    cars_in_race: Optional[int]
+    start_position: int | None
+    cars_in_race: int | None
     rpm_alert: Bounds
     car_max_speed: int
     transmission_max_speed: float
@@ -82,15 +90,18 @@ class Packet:
     clutch: float
     clutch_engagement: float
     clutch_gearbox_rpm: float
-    current_gear: Optional[int]
-    suggested_gear: Optional[int]
-    gear_ratios: List[float]
+    current_gear: int | None
+    suggested_gear: int | None
+    gear_ratios: list[float]
+    # GT7's own group tag for the car: GR1/GR2/GR3/GR4/GRB/GRN/GRX, or None on
+    # a pre-C packet and for any car the game does not group.
+    car_category: str | None
 
     unused_0x93: int
     unused_0xD4: int
 
     @classmethod
-    def from_bytes(cls, b: bytes, received_time: float) -> "Packet":
+    def from_bytes(cls, b: bytes, received_time: float) -> Packet:
         """Decode a decrypted telemetry payload into a :class:`Packet`.
 
         :param b: the plaintext packet bytes (after decryption).
@@ -103,10 +114,13 @@ class Packet:
 
         best_lap_time = _none_if(_u(b, 120, 4), _U32_NONE)
         last_lap_time = _none_if(_u(b, 124, 4), _U32_NONE)
-        # Packet C (368 bytes): current lap timer in ms; -1 when no timed lap active.
-        # surface_type (4 bytes) precedes it at offset 344.
+        # Packet C (368 bytes) tail, from offset 344: surface_type (4 bytes,
+        # one char per corner), current lap timer in ms (-1 when no timed lap
+        # is active), the two front steering angles and the dynamic left
+        # wheelbase (12 bytes), then the car's group tag in the last 4.
         _clt = _i32(b, 348) if len(b) >= 352 else -1
         current_lap_time = None if _clt < 0 else _clt
+        car_category = _ascii_z(b, 364, 4) if len(b) >= 368 else None
         lap_count = _none_if(_u(b, 116, 2), _U16_NONE)
         laps_in_race = _none_if(_u(b, 118, 2), _U16_NONE)
 
@@ -160,6 +174,7 @@ class Packet:
             current_gear=current_gear,
             suggested_gear=suggested_gear,
             gear_ratios=cls._read_gear_ratios(b, 260),
+            car_category=car_category,
             unused_0x93=_u(b, 147, 1),
             unused_0xD4=_u(b, 212, 32),
         )
@@ -168,22 +183,24 @@ class Packet:
     def _read_wheels(b: bytes) -> Wheels:
         # offsets per corner: (angular speed rad/s, radius m, suspension, temp)
         corners = (
-            (164, 180, 196, 96),   # front-left
+            (164, 180, 196, 96),  # front-left
             (168, 184, 200, 100),  # front-right
             (172, 188, 204, 104),  # rear-left
             (176, 192, 208, 108),  # rear-right
         )
         wheels = []
         for rads_off, radius_off, susp_off, temp_off in corners:
-            rads = _f32(b, rads_off)        # wheel rotation speed, radians/second
+            rads = _f32(b, rads_off)  # wheel rotation speed, radians/second
             radius = _f32(b, radius_off)
-            wheels.append(Wheel(
-                suspension_height=_f32(b, susp_off),
-                radius=radius,
-                rps=rads / _TWO_PI,
-                ground_speed=radius * rads,  # 2*pi*r * (rads / 2*pi)
-                temperature=_f32(b, temp_off),
-            ))
+            wheels.append(
+                Wheel(
+                    suspension_height=_f32(b, susp_off),
+                    radius=radius,
+                    rps=rads / _TWO_PI,
+                    ground_speed=radius * rads,  # 2*pi*r * (rads / 2*pi)
+                    temperature=_f32(b, temp_off),
+                )
+            )
         return Wheels(*wheels)
 
     @staticmethod
@@ -193,8 +210,8 @@ class Packet:
         return Flags(*flags)
 
     @staticmethod
-    def _read_gear_ratios(b: bytes, off: int) -> List[float]:
-        ratios: List[float] = []
+    def _read_gear_ratios(b: bytes, off: int) -> list[float]:
+        ratios: list[float] = []
         for gear in range(8):
             ratio = _f32(b, off + gear * 4)
             if ratio == 0:
@@ -203,5 +220,5 @@ class Packet:
         return ratios
 
 
-def _none_if(value: int, sentinel: int) -> Optional[int]:
+def _none_if(value: int, sentinel: int) -> int | None:
     return None if value == sentinel else value

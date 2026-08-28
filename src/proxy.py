@@ -75,12 +75,34 @@ def load_car_table() -> dict:
 # (the redline travels live as rpm_alert.max, straight from the game).
 _ENGINE_KEYS = ("max_power_kw", "max_power_rpm", "max_torque_nm", "max_torque_rpm")
 
+# GT7 groups whose cars are purpose-built racers: BOP'd, restricted, and driven
+# to the rev limiter because their power curves stay flat to it. The receiver
+# synthesizes a torque curve from two peak points, which cannot tell these
+# apart from a peaky road car that genuinely wants an early upshift — so we
+# tell it, as `engine.power_to_limiter`. GRB (rally) and GRN (road) are
+# deliberately absent; they run the mid-range.
+_FLAT_POWER_CATEGORIES = frozenset({"GR1", "GR2", "GR3", "GR4", "GRX"})
+
 
 def attach_engine(payload: dict, table: dict) -> dict:
-    """Add the wire `engine` object when the car is in the table."""
+    """Add the wire `engine` object when the car is in the table.
+
+    Consumes GT7's own group tag (Packet C, offset 364) if the packet carried
+    one, and drops it: the protocol is game-agnostic, so what crosses the wire
+    is the behavioural bit a receiver can act on, not PD's product taxonomy.
+    A table row may set `power_to_limiter` itself to override the group — the
+    right place to record a road car that happens to pull to its limiter.
+    """
+    category = payload.pop("car_category", None)
     spec = table.get(str(payload.get("car_id")))
     if spec and all(k in spec for k in _ENGINE_KEYS):
-        payload["engine"] = {k: spec[k] for k in _ENGINE_KEYS}
+        engine = {k: spec[k] for k in _ENGINE_KEYS}
+        flat = spec.get("power_to_limiter")
+        if flat is None:
+            flat = category in _FLAT_POWER_CATEGORIES
+        if flat:
+            engine["power_to_limiter"] = True
+        payload["engine"] = engine
     return payload
 
 
@@ -160,8 +182,8 @@ def main(argv: list[str] | None = None) -> int:
             sink.sendto(line, (host, port))
 
             sent += 1
-            if sent == 1 or sent % 1000 == 0:
-                print(f"[proxy] forwarded {sent} packets", flush=True)
+            # if sent == 1 or sent % 1000 == 0:
+            #     print(f"[proxy] forwarded {sent} packets", flush=True)
 
     sink.close()
     print(f"[proxy] stopped after {sent} packets", flush=True)

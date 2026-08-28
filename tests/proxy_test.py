@@ -118,3 +118,57 @@ def test_unknown_car_omits_engine():
     payload = proxy.attach_engine(_payload(b), table)
     assert "engine" not in payload
     assert conformance.validate_frame(payload, _SCHEMA) == []
+
+
+def _c_payload(buffer: bytearray, category: bytes) -> dict:
+    buffer = bytearray(buffer)
+    buffer.extend(bytearray(368 - len(buffer)))
+    buffer[348:352] = (-1).to_bytes(4, "little", signed=True)
+    buffer[364:368] = category
+    return _payload(buffer)
+
+
+def test_a_race_group_sets_power_to_limiter():
+    """GT7's group tag says what its two peak-power numbers cannot: whether the
+    engine holds power to the limiter. Gr.1-4 and Gr.X cars are BOP'd racers
+    and do, so the receiver may target the limiter instead of synthesizing an
+    early upshift out of a curve it had to guess."""
+    table = proxy.load_car_table()
+    b = build_packet_buffer()
+    struct.pack_into("<I", b, 292, 24)
+    payload = proxy.attach_engine(_c_payload(b, b"GR3\x00"), table)
+
+    assert payload["engine"]["power_to_limiter"] is True
+    # PD's taxonomy is GT7-specific; the wire protocol is not.
+    assert "car_category" not in payload
+    assert conformance.validate_frame(payload, _SCHEMA) == []
+
+
+def test_a_road_group_leaves_power_to_limiter_absent():
+    """Gr.N (road) and Gr.B (rally) run the mid-range, so the receiver's power
+    curve stays in charge. Absent, never false — omit-never-null."""
+    table = proxy.load_car_table()
+    b = build_packet_buffer()
+    struct.pack_into("<I", b, 292, 24)
+    for category in (b"GRN\x00", b"GRB\x00", b"\x00\x00\x00\x00"):
+        payload = proxy.attach_engine(_c_payload(b, category), table)
+        assert "power_to_limiter" not in payload["engine"], category
+        assert conformance.validate_frame(payload, _SCHEMA) == []
+
+
+def test_a_table_row_can_override_the_group():
+    """A road car that does pull to its limiter is recorded in the table, not
+    worked around in the receiver."""
+    b = build_packet_buffer()
+    struct.pack_into("<I", b, 292, 24)
+    table = {
+        "24": {
+            "max_power_kw": 151,
+            "max_power_rpm": 6000,
+            "max_torque_nm": 274,
+            "max_torque_rpm": 4000,
+            "power_to_limiter": True,
+        }
+    }
+    payload = proxy.attach_engine(_c_payload(b, b"GRN\x00"), table)
+    assert payload["engine"]["power_to_limiter"] is True
