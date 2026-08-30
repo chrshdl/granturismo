@@ -33,7 +33,7 @@ def test_parses_known_buffer():
     assert packet.time_of_day == 3600000
 
     assert packet.start_position == 3
-    assert packet.cars_in_race == 0x35
+    assert packet.cars_in_race == 16
     assert packet.rpm_alert.min == 7000
     assert packet.rpm_alert.max == 8000
     assert packet.car_max_speed == 300
@@ -79,6 +79,30 @@ def test_none_sentinels():
     assert packet.lap_count is None
     assert packet.current_gear is None
     assert packet.suggested_gear is None
+
+
+def test_position_and_car_count_are_independent_int16s():
+    """Offsets 132 and 134 are two separate fields, not one packed u32.
+
+    Reading them as a u32 and splitting it with ``>> 4`` / ``& 0xFF`` made the
+    two derivations overlap in the low byte, so the car count reported the
+    position. Distinct values here would collide under that scheme.
+    """
+    buffer = build_packet_buffer()
+    buffer[132:134] = (2).to_bytes(2, "little")
+    buffer[134:136] = (20).to_bytes(2, "little")
+    packet = Packet.from_bytes(buffer, 0.0)
+    assert packet.start_position == 2
+    assert packet.cars_in_race == 20
+
+
+def test_position_and_car_count_sentinels():
+    """Both fields carry -1 (0xFFFF) when the game has nothing to report."""
+    buffer = build_packet_buffer()
+    buffer[132:136] = (0xFFFFFFFF).to_bytes(4, "little")
+    packet = Packet.from_bytes(buffer, 0.0)
+    assert packet.start_position is None
+    assert packet.cars_in_race is None
 
 
 def _c_format_buffer(category: bytes = b"GR3\x00") -> bytearray:

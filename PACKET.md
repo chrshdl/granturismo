@@ -34,8 +34,8 @@ where noted.
 | `oil_temperature` | `float` | Celsius. Appears fixed at 85.0 in normal conditions. |
 | `water_temperature` | `float` | Celsius. Appears fixed at 110.0 in normal conditions. |
 | `time_of_day` | `int` | Race-start time of day as a millisecond offset. Affected by the Variable Time Speed Ratio setting; not reliable for lap timing when that ratio ≠ 1. |
-| `start_position` | `int \| None` | Grid position before race start; `None` once the race is underway. |
-| `cars_in_race` | `int \| None` | Field size before race start; `None` once the race is underway. |
+| `start_position` | `int \| None` | Signed 16-bit at offset 132; `None` when the field reads −1. Documented upstream as the pre-race grid or qualifying position, but measured to update **live**: in a three-car lobby it tracked the running position 1–3, changing on the frame an opponent completed a pass. |
+| `cars_in_race` | `int \| None` | Signed 16-bit at offset 134; `None` when the field reads −1. Held a constant 3 in a three-car session. |
 | `rpm_alert` | `Bounds` | RPM range for the shift indicator (min, max). |
 | `car_max_speed` | `int` | Rated top speed in m/s. |
 | `transmission_max_speed` | `float` | Top Speed setting of a custom gearbox, expressed as a gear ratio. |

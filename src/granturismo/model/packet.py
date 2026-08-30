@@ -43,6 +43,10 @@ def _ascii_z(b: bytes, off: int, size: int) -> str | None:
         return None
 
 
+def _i16(b: bytes, off: int) -> int:
+    return struct.unpack_from("<h", b, off)[0]
+
+
 def _i32(b: bytes, off: int) -> int:
     return struct.unpack_from("<i", b, off)[0]
 
@@ -80,6 +84,10 @@ class Packet:
     oil_temperature: float
     water_temperature: float
     time_of_day: int
+    # PDTools calls these PreRaceStartPositionOrQualiPos and NumCarsAtPreRace
+    # and documents both as -1 once a race has started. Measured behaviour in
+    # a lobby/practice session differs: `start_position` updates live with the
+    # car's actual position. The names are kept for API compatibility.
     start_position: int | None
     cars_in_race: int | None
     rpm_alert: Bounds
@@ -124,10 +132,17 @@ class Packet:
         lap_count = _none_if(_u(b, 116, 2), _U16_NONE)
         laps_in_race = _none_if(_u(b, 118, 2), _U16_NONE)
 
-        race_state = _u(b, 132, 4)
-        start_position = race_state >> 4
-        start_position = start_position if start_position < 4096 else None
-        cars_in_race = _none_if(race_state & 0xFF, 0xFF)
+        # Two independent signed 16-bit fields, each -1 when not applicable.
+        # They were previously read as one little-endian u32 and split with a
+        # shift and a mask, which cannot be right: the two derivations overlap
+        # in the low byte, so `cars_in_race` returned the *position* and
+        # `start_position` was always None (>>4 of a value whose high half
+        # holds the car count always exceeds the 4096 guard). Confirmed
+        # against a real capture: driving in a three-car session, offset 132
+        # tracked the live position 1..3 -- changing at the exact frame an
+        # opponent completed an overtake -- while 134 held a constant 3.
+        start_position = _none_if(_i16(b, 132), -1)
+        cars_in_race = _none_if(_i16(b, 134), -1)
 
         gear_byte = _u(b, 144, 1)
         current_gear = _none_if(gear_byte & 0x0F, _NIBBLE_NONE)
