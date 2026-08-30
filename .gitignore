@@ -18,6 +18,8 @@ __pycache__/
 # packaging
 venv/
 documentation/
+# setuptools build metadata, regenerated on every install
+*.egg-info/
 
 # other
 data/
