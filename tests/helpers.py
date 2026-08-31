@@ -67,8 +67,8 @@ def build_packet_buffer() -> bytearray:
     u(120, 4, 90000)        # best_lap_time
     u(124, 4, 95000)        # last_lap_time
     u(128, 4, 3600000)      # time_of_day
-    u(132, 2, 3)            # start_position (int16)
-    u(134, 2, 16)           # cars_in_race (int16)
+    u(132, 2, 3)            # pre_race_position (int16)
+    u(134, 2, 16)           # num_cars_at_pre_race (int16)
     u(136, 2, 7000)         # rpm_alert.min
     u(138, 2, 8000)         # rpm_alert.max
     u(140, 2, 300)          # car_max_speed

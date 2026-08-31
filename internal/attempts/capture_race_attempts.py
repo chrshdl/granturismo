@@ -15,8 +15,8 @@ def build_tracked_vars(p: Packet) -> dict:
   return {
     'best_lap_time': str(dt.timedelta(seconds=p.best_lap_time / 1000)) if p.best_lap_time is not None else None,
     'last_lap_time': str(dt.timedelta(seconds=p.last_lap_time / 1000)) if p.last_lap_time is not None else None,
-    'cars_in_race': p.cars_in_race,
-    'start_position': p.start_position,
+    'num_cars_at_pre_race': p.num_cars_at_pre_race,
+    'pre_race_position': p.pre_race_position,
     'lap_count': p.lap_count,
     'laps_in_race': p.laps_in_race,
     'loading_or_processing': p.flags.loading_or_processing,

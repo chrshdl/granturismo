@@ -32,8 +32,8 @@ def test_parses_known_buffer():
     assert packet.last_lap_time == 95000
     assert packet.time_of_day == 3600000
 
-    assert packet.start_position == 3
-    assert packet.cars_in_race == 16
+    assert packet.pre_race_position == 3
+    assert packet.num_cars_at_pre_race == 16
     assert packet.rpm_alert.min == 7000
     assert packet.rpm_alert.max == 8000
     assert packet.car_max_speed == 300
@@ -92,8 +92,8 @@ def test_position_and_car_count_are_independent_int16s():
     buffer[132:134] = (2).to_bytes(2, "little")
     buffer[134:136] = (20).to_bytes(2, "little")
     packet = Packet.from_bytes(buffer, 0.0)
-    assert packet.start_position == 2
-    assert packet.cars_in_race == 20
+    assert packet.pre_race_position == 2
+    assert packet.num_cars_at_pre_race == 20
 
 
 def test_position_and_car_count_sentinels():
@@ -101,8 +101,8 @@ def test_position_and_car_count_sentinels():
     buffer = build_packet_buffer()
     buffer[132:136] = (0xFFFFFFFF).to_bytes(4, "little")
     packet = Packet.from_bytes(buffer, 0.0)
-    assert packet.start_position is None
-    assert packet.cars_in_race is None
+    assert packet.pre_race_position is None
+    assert packet.num_cars_at_pre_race is None
 
 
 def _c_format_buffer(category: bytes = b"GR3\x00") -> bytearray:

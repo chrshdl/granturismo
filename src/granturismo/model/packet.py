@@ -86,10 +86,10 @@ class Packet:
     time_of_day: int
     # PDTools calls these PreRaceStartPositionOrQualiPos and NumCarsAtPreRace
     # and documents both as -1 once a race has started. Measured behaviour in
-    # a lobby/practice session differs: `start_position` updates live with the
-    # car's actual position. The names are kept for API compatibility.
-    start_position: int | None
-    cars_in_race: int | None
+    # a lobby/practice session differs: `pre_race_position` updates live with
+    # the car's actual position, despite what the name promises.
+    pre_race_position: int | None
+    num_cars_at_pre_race: int | None
     rpm_alert: Bounds
     car_max_speed: int
     transmission_max_speed: float
@@ -135,14 +135,14 @@ class Packet:
         # Two independent signed 16-bit fields, each -1 when not applicable.
         # They were previously read as one little-endian u32 and split with a
         # shift and a mask, which cannot be right: the two derivations overlap
-        # in the low byte, so `cars_in_race` returned the *position* and
-        # `start_position` was always None (>>4 of a value whose high half
+        # in the low byte, so `num_cars_at_pre_race` returned the *position* and
+        # `pre_race_position` was always None (>>4 of a value whose high half
         # holds the car count always exceeds the 4096 guard). Confirmed
         # against a real capture: driving in a three-car session, offset 132
         # tracked the live position 1..3 -- changing at the exact frame an
         # opponent completed an overtake -- while 134 held a constant 3.
-        start_position = _none_if(_i16(b, 132), -1)
-        cars_in_race = _none_if(_i16(b, 134), -1)
+        pre_race_position = _none_if(_i16(b, 132), -1)
+        num_cars_at_pre_race = _none_if(_i16(b, 134), -1)
 
         gear_byte = _u(b, 144, 1)
         current_gear = _none_if(gear_byte & 0x0F, _NIBBLE_NONE)
@@ -176,8 +176,8 @@ class Packet:
             water_temperature=_f32(b, 88),
             oil_temperature=_f32(b, 92),
             time_of_day=_u(b, 128, 4),
-            start_position=start_position,
-            cars_in_race=cars_in_race,
+            pre_race_position=pre_race_position,
+            num_cars_at_pre_race=num_cars_at_pre_race,
             rpm_alert=Bounds(_u(b, 136, 2), _u(b, 138, 2)),
             car_max_speed=_u(b, 140, 2),
             transmission_max_speed=_f32(b, 256),
